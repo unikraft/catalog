@@ -14,7 +14,7 @@ on:
     paths:
     - 'library/nats/2.10/**'
     - '.github/workflows/library-nats2.10.yaml'
-    - '!library/nats/2.10/README.md'
+    - '!library/nats/2.10/Readme.md'
 
   pull_request:
     types: [opened, synchronize, reopened]
@@ -22,7 +22,7 @@ on:
     paths:
     - 'library/nats/2.10/**'
     - '.github/workflows/library-nats2.10.yaml'
-    - '!library/nats/2.10/README.md'
+    - '!library/nats/2.10/Readme.md'
 
 # Automatically cancel in-progress actions on the same branch
 concurrency:
