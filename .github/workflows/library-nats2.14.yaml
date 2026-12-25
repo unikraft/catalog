@@ -1,0 +1,142 @@
+name: library/nats:2.14
+
+on:
+  repository_dispatch:
+    types: [core_merge, elfloader_merge, libelf_merge, lwip_merge]
+
+  workflow_dispatch:
+
+  schedule:
+  - cron: '0 1 * * *'
+
+  push:
+    branches: [main]
+    paths:
+    - 'library/nats/2.14/**'
+    - '.github/workflows/library-nats2.14.yaml'
+    - '!library/nats/2.14/README.md'
+
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+    paths:
+    - 'library/nats/2.14/**'
+    - '.github/workflows/library-nats2.14.yaml'
+    - '!library/nats/2.14/README.md'
+
+# Automatically cancel in-progress actions on the same branch
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request_target' && github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - plat: qemu
+          arch: x86_64
+        - plat: fc
+          arch: x86_64
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Build nats2.14
+      uses: unikraft/kraftkit@staging
+      with:
+        loglevel: debug
+        workdir: library/nats/2.14
+        runtimedir: /github/workspace/.kraftkit
+        plat: ${{ matrix.plat }}
+        arch: ${{ matrix.arch }}
+        push: false
+        output: oci://index.unikraft.io/unikraft.org/nats:2.14
+
+    - name: Archive OCI digests
+      uses: actions/upload-artifact@v4
+      with:
+        name: oci-digests-${{ matrix.arch }}-${{ matrix.plat }}
+        path: ${{ github.workspace }}/.kraftkit/oci/digests
+        if-no-files-found: error
+
+  test:
+    needs: [ build ]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - plat: qemu
+          arch: x86_64
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y qemu-system-x86 qemu-utils curl
+
+    - name: Install KraftKit
+      run: curl -sSfL https://get.kraftkit.sh | sudo sh -s -- -y
+
+    - name: Build and Run nats2.14
+      env:
+        KRAFTKIT_NO_CHECK_UPDATES: true
+        UK_CFLAGS: -std=gnu17
+      run: |
+        cd library/nats/2.14
+        kraft build --plat ${{ matrix.plat }} --arch ${{ matrix.arch }}
+        kraft run --rm -W -M 256M -p 4222:4222 -p 8222:8222 --plat ${{ matrix.plat }} --arch ${{ matrix.arch }} . > /tmp/kraft-nats.log 2>&1 &
+        echo $! > /tmp/kraft_pid
+
+    - name: Wait for NATS on ports 8222 and 4222
+      run: |
+        for i in $(seq 1 120); do
+          if curl -fsS -m 2 http://127.0.0.1:8222/healthz >/dev/null 2>&1; then
+            # A NATS client connection starts with the server's INFO line.
+            if ! timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/4222; head -c 4 <&3' | grep -q INFO; then
+              echo "nats answered on 8222 but sent no INFO on 4222."
+              cat /tmp/kraft-nats.log || true
+              exit 1
+            fi
+            echo "nats on ${{ matrix.plat }} answered on 8222 and 4222."
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "nats did not answer after 120 seconds."
+        cat /tmp/kraft-nats.log || true
+        exit 1
+
+    - name: Stop nats instance
+      if: ${{ always() }}
+      run: |
+        if [ -f /tmp/kraft_pid ]; then
+          kill "$(cat /tmp/kraft_pid)" || true
+        fi
+
+  push:
+    if: ${{ github.event_name == 'push' || github.event_name == 'schedule' }}
+    needs: [ build, test ]
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Login to OCI registry
+      uses: docker/login-action@v3
+      with:
+        registry: index.unikraft.io
+        username: ${{ secrets.REG_USERNAME }}
+        password: ${{ secrets.REG_TOKEN }}
+
+    - name: Retrieve, merge and push OCI digests
+      uses: ./.github/actions/merge-oci-digests
+      with:
+        name: index.unikraft.io/unikraft.org/nats:2.14
+        push: true
