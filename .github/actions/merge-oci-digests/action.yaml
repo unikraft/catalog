@@ -32,8 +32,13 @@ runs:
       KRAFTKIT_LOG_LEVEL: debug
       KRAFTKIT_LOG_TYPE: basic
       KRAFTKIT_NO_CHECK_UPDATES: true
+      GH_TOKEN: ${{ github.token }}
     run: |
-      STAGING_RELEASE=$(curl -sS https://api.github.com/repos/unikraft/kraftkit/releases | jq -r 'map(select(.prerelease)) | first | .tag_name');
+      STAGING_RELEASE=$(gh api repos/unikraft/kraftkit/releases --jq 'map(select(.prerelease)) | first | .tag_name');
+      if [[ -z "${STAGING_RELEASE}" || "${STAGING_RELEASE}" == "null" ]]; then
+        echo "::error::Could not find a KraftKit pre-release to install";
+        exit 1;
+      fi;
       wget -nv https://github.com/unikraft/kraftkit/releases/download/${STAGING_RELEASE}/kraftkit_${STAGING_RELEASE:1}_linux_amd64.deb;
       sudo dpkg -i kraftkit_${STAGING_RELEASE:1}_linux_amd64.deb;
       kraft pkg ls --apps --all;
