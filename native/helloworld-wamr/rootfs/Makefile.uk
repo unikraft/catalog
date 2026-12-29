@@ -1,0 +1,9 @@
+$(eval $(call addlib,appwamr))
+
+# GCC 16+ enforces C23 where () means (void); use gnu17 for compat with
+# unikraft and musl sources that predate C23.
+CFLAGS-y += -std=gnu17
+
+# Resolve duplicate alloc symbols between ukrust and cargo-built alloc
+# (ukrust and lib-ukwasmtime both build the alloc crate independently).
+LDFLAGS-y += -Wl,--allow-multiple-definition
