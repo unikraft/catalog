@@ -1,0 +1,14 @@
+spec: v0.6
+
+name: traefik
+
+runtime: base:latest
+
+rootfs: ./Dockerfile
+
+cmd: 
+  - "/usr/local/bin/traefik"
+  - "--api.insecure=true"
+  - "--providers.file.filename=/etc/traefik/dynamic.yml"
+  - "--providers.file.watch=false"
+
