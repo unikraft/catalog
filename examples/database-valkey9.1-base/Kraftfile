@@ -1,0 +1,9 @@
+spec: v0.6
+
+name: database-valkey9.1-base
+
+runtime: base:latest
+
+rootfs: ./Dockerfile
+
+cmd: ["/usr/bin/valkey-server", "/etc/valkey/valkey.conf"]
